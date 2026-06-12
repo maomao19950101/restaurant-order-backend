@@ -5,17 +5,33 @@ SET CHARACTER SET utf8mb4;
 
 USE restaurant;
 
+-- 餐厅集团/品牌表
+CREATE TABLE IF NOT EXISTS restaurant_group (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    name            VARCHAR(100) NOT NULL COMMENT '集团/品牌名称',
+    logo            VARCHAR(255) COMMENT 'Logo URL',
+    contact_name    VARCHAR(50) COMMENT '联系人',
+    contact_phone   VARCHAR(20) COMMENT '联系电话',
+    status          TINYINT DEFAULT 1,
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- 餐厅
 CREATE TABLE IF NOT EXISTS restaurant (
-    id          BIGINT PRIMARY KEY AUTO_INCREMENT,
-    name        VARCHAR(100) NOT NULL COMMENT '餐厅名称',
-    address     VARCHAR(255) COMMENT '地址',
-    phone       VARCHAR(20) COMMENT '联系电话',
-    logo        VARCHAR(255) COMMENT 'Logo URL',
-    business_hours VARCHAR(100) COMMENT '营业时间',
-    status      TINYINT DEFAULT 1 COMMENT '1营业 0歇业',
-    created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    group_id        BIGINT COMMENT '所属集团ID',
+    name            VARCHAR(100) NOT NULL COMMENT '餐厅名称',
+    code            VARCHAR(20) COMMENT '门店编码',
+    address         VARCHAR(255) COMMENT '地址',
+    phone           VARCHAR(20) COMMENT '联系电话',
+    logo            VARCHAR(255) COMMENT 'Logo URL',
+    business_hours  VARCHAR(100) COMMENT '营业时间',
+    latitude        DECIMAL(10,7) COMMENT '纬度',
+    longitude       DECIMAL(10,7) COMMENT '经度',
+    status          TINYINT DEFAULT 1 COMMENT '1营业 0歇业',
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_group (group_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 桌台
@@ -256,6 +272,38 @@ CREATE TABLE IF NOT EXISTS receipt_template (
     status          TINYINT DEFAULT 1,
     created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_restaurant (restaurant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 打印机配置表
+CREATE TABLE IF NOT EXISTS printer_config (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    restaurant_id   BIGINT NOT NULL COMMENT '餐厅ID',
+    name            VARCHAR(50) NOT NULL COMMENT '打印机名称',
+    type            VARCHAR(20) NOT NULL COMMENT '类型：network=网络, usb=USB, bluetooth=蓝牙',
+    address         VARCHAR(100) NOT NULL COMMENT '打印机地址（IP:端口 或 设备路径）',
+    paper_width     INT DEFAULT 80 COMMENT '纸宽（mm）：58或80',
+    copies          INT DEFAULT 1 COMMENT '打印份数',
+    auto_print      TINYINT DEFAULT 0 COMMENT '自动打印',
+    status          TINYINT DEFAULT 1 COMMENT '1启用 0禁用',
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_restaurant (restaurant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 打印任务表
+CREATE TABLE IF NOT EXISTS print_task (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    restaurant_id   BIGINT NOT NULL COMMENT '餐厅ID',
+    printer_id      BIGINT NOT NULL COMMENT '打印机ID',
+    order_id        BIGINT COMMENT '订单ID',
+    type            VARCHAR(20) NOT NULL COMMENT '类型：receipt=小票, kitchen=厨房单, label=标签',
+    content         TEXT NOT NULL COMMENT '打印内容',
+    status          TINYINT DEFAULT 0 COMMENT '0待打印 1打印中 2已完成 3失败',
+    error_msg       VARCHAR(255) COMMENT '错误信息',
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+    printed_at      DATETIME COMMENT '打印时间',
+    INDEX idx_restaurant (restaurant_id),
+    INDEX idx_printer (printer_id),
+    INDEX idx_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 桌台预约表
