@@ -101,4 +101,22 @@ public class CustomerOrderController {
         Map<String, Object> result = orderService.urgeOrder(req.getOrderNo());
         return Result.ok(result);
     }
+
+    /**
+     * 加菜
+     */
+    @Data
+    public static class AddItemsRequest {
+        @NotEmpty(message = "订单号不能为空")
+        private String orderNo;
+
+        @NotEmpty(message = "菜品不能为空")
+        private List<OrderService.OrderItemReq> items;
+    }
+
+    @PostMapping("/add-items")
+    public Result<?> addItems(@Valid @RequestBody AddItemsRequest req) {
+        Map<String, Object> result = orderService.addItemsToOrder(req.getOrderNo(), req.getItems());
+        return Result.ok(result);
+    }
 }

@@ -234,6 +234,54 @@ CREATE TABLE IF NOT EXISTS member_level (
     INDEX idx_restaurant (restaurant_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- 桌台合并记录表
+CREATE TABLE IF NOT EXISTS table_merge (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    restaurant_id   BIGINT NOT NULL COMMENT '餐厅ID',
+    primary_table_id BIGINT NOT NULL COMMENT '主桌台ID',
+    merged_table_id BIGINT NOT NULL COMMENT '合并桌台ID',
+    status          TINYINT DEFAULT 1 COMMENT '1已合并 0已拆分',
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_primary (primary_table_id),
+    INDEX idx_merged (merged_table_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 小票模板表
+CREATE TABLE IF NOT EXISTS receipt_template (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    restaurant_id   BIGINT NOT NULL COMMENT '餐厅ID',
+    name            VARCHAR(50) NOT NULL COMMENT '模板名称',
+    content         TEXT NOT NULL COMMENT '模板内容（HTML/文本）',
+    is_default      TINYINT DEFAULT 0 COMMENT '是否默认模板',
+    status          TINYINT DEFAULT 1,
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_restaurant (restaurant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 桌台预约表
+CREATE TABLE IF NOT EXISTS reservation (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    restaurant_id   BIGINT NOT NULL COMMENT '餐厅ID',
+    table_id        BIGINT COMMENT '桌台ID（可选，不指定则自动分配）',
+    customer_name   VARCHAR(50) NOT NULL COMMENT '顾客姓名',
+    customer_phone  VARCHAR(20) NOT NULL COMMENT '顾客手机号',
+    party_size      INT NOT NULL COMMENT '用餐人数',
+    reservation_time DATETIME NOT NULL COMMENT '预约时间',
+    status          TINYINT DEFAULT 0 COMMENT '0待确认 1已确认 2已取消 3已完成 4已过期',
+    openid          VARCHAR(64) COMMENT '顾客openid',
+    remark          VARCHAR(255) COMMENT '备注',
+    confirmed_at    DATETIME COMMENT '确认时间',
+    cancelled_at    DATETIME COMMENT '取消时间',
+    cancel_reason   VARCHAR(255) COMMENT '取消原因',
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_restaurant (restaurant_id),
+    INDEX idx_table (table_id),
+    INDEX idx_openid (openid),
+    INDEX idx_reservation_time (reservation_time),
+    INDEX idx_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- 常用备注表
 CREATE TABLE IF NOT EXISTS common_remark (
     id              BIGINT PRIMARY KEY AUTO_INCREMENT,

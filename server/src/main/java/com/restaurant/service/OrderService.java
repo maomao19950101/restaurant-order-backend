@@ -345,6 +345,85 @@ public class OrderService {
                         .last("LIMIT " + size + " OFFSET " + (page - 1) * size));
     }
 
+    /**
+     * 加菜（向已有订单添加菜品）
+     */
+    @Transactional
+    public Map<String, Object> addItemsToOrder(String orderNo, List<OrderItemReq> newItems) {
+        Order order = orderMapper.selectOne(
+                new LambdaQueryWrapper<Order>().eq(Order::getOrderNo, orderNo));
+        if (order == null) {
+            throw new BusinessException("订单不存在");
+        }
+
+        // 只有待接单、已接单、制作中的订单可以加菜
+        if (order.getStatus() < Constants.ORDER_PENDING || order.getStatus() > Constants.ORDER_COOKING) {
+            throw new BusinessException("当前订单状态不支持加菜");
+        }
+
+        BigDecimal addedAmount = BigDecimal.ZERO;
+        int addedCount = 0;
+
+        for (OrderItemReq itemReq : newItems) {
+            Dish dish = dishMapper.selectById(itemReq.getDishId());
+            if (dish == null || dish.getStatus() != Constants.DISH_ON) {
+                throw new BusinessException("菜品不可用");
+            }
+
+            BigDecimal basePrice = pricingService.getCurrentPrice(dish);
+            BigDecimal specPriceDiff = BigDecimal.ZERO;
+            StringBuilder specDesc = new StringBuilder();
+
+            if (itemReq.getSpecIds() != null) {
+                for (Long specId : itemReq.getSpecIds()) {
+                    DishSpec spec = dishSpecMapper.selectById(specId);
+                    if (spec != null) {
+                        specPriceDiff = specPriceDiff.add(spec.getPriceDiff());
+                        if (specDesc.length() > 0) specDesc.append("/");
+                        specDesc.append(spec.getValue());
+                    }
+                }
+            }
+
+            BigDecimal unitPrice = basePrice.add(specPriceDiff);
+            BigDecimal subtotal = unitPrice.multiply(BigDecimal.valueOf(itemReq.getQuantity()));
+
+            OrderItem orderItem = new OrderItem();
+            orderItem.setOrderId(order.getId());
+            orderItem.setDishId(dish.getId());
+            orderItem.setDishName(dish.getName());
+            orderItem.setDishImage(dish.getImage());
+            orderItem.setSpec(specDesc.length() > 0 ? specDesc.toString() : null);
+            orderItem.setPrice(unitPrice);
+            orderItem.setQuantity(itemReq.getQuantity());
+            orderItem.setSubtotal(subtotal);
+            orderItem.setRemark(itemReq.getRemark());
+            orderItem.setStatus(Constants.ORDER_ITEM_PENDING);
+            orderItemMapper.insert(orderItem);
+
+            updateDishStock(dish, itemReq.getQuantity());
+
+            addedAmount = addedAmount.add(subtotal);
+            addedCount += itemReq.getQuantity();
+        }
+
+        order.setTotalAmount(order.getTotalAmount().add(addedAmount));
+        order.setItemCount(order.getItemCount() + addedCount);
+        orderMapper.updateById(order);
+
+        notificationService.notifyKitchen(order.getRestaurantId(),
+                Map.of("type", "ORDER_UPDATED", "orderNo", orderNo, "action", "ITEMS_ADDED"));
+
+        log.info("订单 {} 加菜成功，新增金额: {}", orderNo, addedAmount);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("orderNo", orderNo);
+        result.put("addedAmount", addedAmount);
+        result.put("addedCount", addedCount);
+        result.put("newTotalAmount", order.getTotalAmount());
+        return result;
+    }
+
     // ========== 私有辅助方法 ==========
 
     private DiningTable validateTable(Long restaurantId, Long tableId) {

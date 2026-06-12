@@ -55,3 +55,60 @@ wechat:
     private-key-path: ${WECHAT_PRIVATE_KEY_PATH:}
     cert-path: ${WECHAT_CERT_PATH:}
     notify-url: ${WECHAT_NOTIFY_URL:http://localhost:8090/api/customer/payment/notify}
+
+# Swagger/OpenAPI 配置
+springdoc:
+  api-docs:
+    enabled: true
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: alpha
+  group-configs:
+    - group: customer
+      display-name: 顾客端接口
+      paths-to-match: /api/customer/**
+    - group: admin
+      display-name: 管理端接口
+      paths-to-match: /api/admin/**
+    - group: kitchen
+      display-name: 厨房端接口
+      paths-to-match: /api/kitchen/**
+    - group: super
+      display-name: 超级管理接口
+      paths-to-match: /api/super/**
+
+# Actuator 健康检查配置
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+      show-components: always
+  health:
+    db:
+      enabled: true
+    redis:
+      enabled: true
+
+# 限流配置
+rate-limit:
+  enabled: true
+  default:
+    requests: 100
+    duration: 60
+  api:
+    "/api/customer/order":
+      requests: 10
+      duration: 60
+    "/api/customer/payment":
+      requests: 5
+      duration: 60
+    "/api/admin/login":
+      requests: 5
+      duration: 300
