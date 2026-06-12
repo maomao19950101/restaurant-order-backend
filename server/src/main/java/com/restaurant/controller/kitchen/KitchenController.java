@@ -7,6 +7,7 @@ import com.restaurant.entity.Order;
 import com.restaurant.entity.OrderItem;
 import com.restaurant.mapper.OrderItemMapper;
 import com.restaurant.mapper.OrderMapper;
+import com.restaurant.service.OrderService;
 import com.restaurant.websocket.OrderNotificationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -21,6 +22,7 @@ public class KitchenController {
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final OrderNotificationService notificationService;
+    private final OrderService orderService;
 
     /**
      * 获取待出餐订单列表
@@ -30,7 +32,7 @@ public class KitchenController {
                                @RequestParam(required = false) Integer status) {
         LambdaQueryWrapper<Order> wrapper = new LambdaQueryWrapper<Order>()
                 .eq(Order::getRestaurantId, restaurantId)
-                .in(status == null, Order::getStatus, 1, 2)
+                .in(status == null, Order::getStatus, 1, 2, 3)
                 .eq(status != null, Order::getStatus, status)
                 .orderByAsc(Order::getCreatedAt);
         List<Order> orders = orderMapper.selectList(wrapper);
@@ -48,6 +50,9 @@ public class KitchenController {
             orderData.put("tableId", order.getTableId());
             orderData.put("status", order.getStatus());
             orderData.put("remark", order.getRemark());
+            orderData.put("urgeCount", order.getUrgeCount() != null ? order.getUrgeCount() : 0);
+            orderData.put("lastUrgeTime", order.getLastUrgeTime());
+            orderData.put("called", order.getCalled() != null ? order.getCalled() : 0);
             orderData.put("createdAt", order.getCreatedAt());
             orderData.put("items", items);
             result.add(orderData);
@@ -95,5 +100,14 @@ public class KitchenController {
         item.setStatus(1);
         orderItemMapper.updateById(item);
         return Result.ok();
+    }
+
+    /**
+     * 叫号通知
+     */
+    @PutMapping("/order/{orderNo}/call")
+    public Result<?> callOrder(@PathVariable String orderNo) {
+        Map<String, Object> result = orderService.callOrder(orderNo);
+        return Result.ok(result);
     }
 }

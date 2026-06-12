@@ -19,6 +19,27 @@ public class Order {
     private String remark;
     private Integer paid;
     private Integer itemCount;
+
+    /**
+     * 催单次数
+     */
+    private Integer urgeCount;
+
+    /**
+     * 最后催单时间
+     */
+    private LocalDateTime lastUrgeTime;
+
+    /**
+     * 是否已叫号 0未叫 1已叫
+     */
+    private Integer called;
+
+    /**
+     * 叫号时间
+     */
+    private LocalDateTime calledAt;
+
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

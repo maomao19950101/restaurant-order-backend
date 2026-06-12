@@ -33,5 +33,25 @@ mybatis-plus:
 
 # 业务配置
 restaurant:
-  base-url: http://localhost:8080
-  upload-dir: /home/ubuntu/restaurant-order/uploads
+  base-url: http://localhost:8090
+  upload-dir: ./uploads
+
+# JWT配置
+jwt:
+  secret: RestaurantOrderSystem2024SecretKeyForJWTTokenGenerationMustBeLongEnough
+  expiration: 86400000  # 24小时（毫秒）
+
+# 支付配置
+payment:
+  mode: mock  # mock=模拟支付, wechat=微信支付
+  expire-minutes: 15  # 支付超时时间（分钟）
+
+# 微信支付配置（预留，后续对接真实支付时使用）
+wechat:
+  pay:
+    app-id: ${WECHAT_APP_ID:}
+    mch-id: ${WECHAT_MCH_ID:}
+    api-v3-key: ${WECHAT_API_V3_KEY:}
+    private-key-path: ${WECHAT_PRIVATE_KEY_PATH:}
+    cert-path: ${WECHAT_CERT_PATH:}
+    notify-url: ${WECHAT_NOTIFY_URL:http://localhost:8090/api/customer/payment/notify}

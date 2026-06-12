@@ -2,6 +2,7 @@ package com.restaurant.controller.superadmin;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.restaurant.common.BusinessException;
+import com.restaurant.common.JwtUtil;
 import com.restaurant.common.Result;
 import com.restaurant.entity.AdminUser;
 import com.restaurant.entity.Restaurant;
@@ -11,6 +12,7 @@ import com.restaurant.mapper.RestaurantMapper;
 import com.restaurant.mapper.SuperAdminMapper;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.*;
@@ -24,6 +26,8 @@ public class SuperAdminController {
     private final SuperAdminMapper superAdminMapper;
     private final RestaurantMapper restaurantMapper;
     private final AdminUserMapper adminUserMapper;
+    private final JwtUtil jwtUtil;
+    private final PasswordEncoder passwordEncoder;
 
     // ========== 登录 ==========
     @Data
@@ -47,16 +51,21 @@ public class SuperAdminController {
             throw new BusinessException("用户不存在或已禁用");
         }
 
-        // 简化密码校验（开发阶段）
-        if (!req.getPassword().equals("super123") && !admin.getPassword().startsWith("$2a$")) {
-            throw new BusinessException("密码错误");
-        }
-        if (admin.getPassword().startsWith("$2a$") && !req.getPassword().equals("super123")) {
+        // 使用BCrypt验证密码
+        if (!passwordEncoder.matches(req.getPassword(), admin.getPassword())) {
             throw new BusinessException("密码错误");
         }
 
+        // 生成真正的JWT Token
+        String token = jwtUtil.generateToken(
+                admin.getId(),
+                admin.getUsername(),
+                admin.getRole(),
+                null  // 超级管理员没有restaurantId
+        );
+
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("token", "super-" + admin.getId() + "-" + System.currentTimeMillis());
+        result.put("token", token);
         result.put("username", admin.getUsername());
         result.put("nickname", admin.getNickname());
         result.put("role", admin.getRole());

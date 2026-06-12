@@ -186,9 +186,10 @@ public class SharedCartService {
                 Map<String, Object> item = objectMapper.readValue(entry.getValue().toString(), new TypeReference<Map<String, Object>>() {});
                 items.add(item);
                 int qty = ((Number) item.get("quantity")).intValue();
-                double price = ((Number) item.get("price")).doubleValue();
+                // 使用 BigDecimal 避免精度问题
+                BigDecimal price = new BigDecimal(item.get("price").toString());
                 totalCount += qty;
-                totalPrice = totalPrice.add(BigDecimal.valueOf(price * qty));
+                totalPrice = totalPrice.add(price.multiply(BigDecimal.valueOf(qty)));
             } catch (Exception e) {
                 log.error("反序列化购物车项失败: {}", entry.getKey(), e);
             }
@@ -209,18 +210,19 @@ public class SharedCartService {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("dishId", dishId);
         item.put("name", dishName);
-        item.put("price", price.doubleValue());
+        // 使用 toPlainString 保持精度
+        item.put("price", price.toPlainString());
         item.put("quantity", quantity);
         item.put("specIds", specIds != null ? specIds : new ArrayList<>());
         item.put("specs", specs != null ? specs : "");
         item.put("remark", remark != null ? remark : "");
         item.put("addedBy", memberId);
         item.put("addedByName", memberName);
-        
+
         List<Map<String, String>> addByList = new ArrayList<>();
         addByList.add(Map.of("memberId", memberId, "memberName", memberName));
         item.put("addedByList", addByList);
-        
+
         return item;
     }
 

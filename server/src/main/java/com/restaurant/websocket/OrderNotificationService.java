@@ -38,4 +38,34 @@ public class OrderNotificationService {
         messagingTemplate.convertAndSend("/topic/table/" + restaurantId + ":" + tableId + "/cart", data);
         log.info("推送桌台购物车通知: table={}:{}", restaurantId, tableId);
     }
+
+    /**
+     * 推送催单通知到厨房
+     */
+    public void notifyUrgeOrder(Order order) {
+        Map<String, Object> data = Map.of(
+                "type", "URGE_ORDER",
+                "orderNo", order.getOrderNo(),
+                "tableId", order.getTableId(),
+                "urgeCount", order.getUrgeCount(),
+                "timestamp", System.currentTimeMillis()
+        );
+        messagingTemplate.convertAndSend("/topic/kitchen/" + order.getRestaurantId(), data);
+        messagingTemplate.convertAndSend("/topic/admin/orders", data);
+        log.info("推送催单通知: orderNo={}, urgeCount={}", order.getOrderNo(), order.getUrgeCount());
+    }
+
+    /**
+     * 推送叫号通知到顾客
+     */
+    public void notifyCallOrder(Order order) {
+        Map<String, Object> data = Map.of(
+                "type", "CALL_ORDER",
+                "orderNo", order.getOrderNo(),
+                "tableId", order.getTableId(),
+                "timestamp", System.currentTimeMillis()
+        );
+        messagingTemplate.convertAndSend("/topic/order/" + order.getOrderNo(), data);
+        log.info("推送叫号通知: orderNo={}", order.getOrderNo());
+    }
 }
