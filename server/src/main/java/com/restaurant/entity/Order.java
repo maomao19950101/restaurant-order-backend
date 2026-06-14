@@ -5,6 +5,8 @@ import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+import java.util.List;
+
 @Data
 @TableName("`order`")
 public class Order {
@@ -21,4 +23,17 @@ public class Order {
     private Integer itemCount;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+
+    @TableField(exist = false)
+    private List<OrderItem> items;
+
+    @TableField(exist = false)
+    private Integer urgeCount;
+
+    @TableField(exist = false)
+    private LocalDateTime lastUrgeTime;
+
+    public LocalDateTime getCreateTime() {
+        return createdAt;
+    }
 }

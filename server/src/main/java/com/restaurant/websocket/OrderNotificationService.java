@@ -21,6 +21,11 @@ public class OrderNotificationService {
         log.info("推送新订单通知: {}", order.getOrderNo());
     }
 
+    public void notifyAdmin(Object data) {
+        messagingTemplate.convertAndSend("/topic/admin/orders", data);
+        log.info("推送管理员通知: {}", data);
+    }
+
     public void notifyKitchen(Long restaurantId, Object data) {
         messagingTemplate.convertAndSend("/topic/kitchen/" + restaurantId, data);
         log.info("推送厨房通知: restaurantId={}", restaurantId);

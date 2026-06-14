@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
 @RestController
@@ -31,6 +32,9 @@ public class CustomerOrderController {
     private final PaymentMapper paymentMapper;
     private final OrderNotificationService notificationService;
     private final SharedCartService sharedCartService;
+
+    private final Map<String, Integer> urgeCounter = new ConcurrentHashMap<>();
+    private final Map<String, LocalDateTime> lastUrgeTimes = new ConcurrentHashMap<>();
 
     @Data
     public static class CreateOrderRequest {
@@ -124,7 +128,7 @@ public class CustomerOrderController {
         order.setTableId(req.getTableId());
         order.setOpenid(req.getMemberId());
         order.setTotalAmount(totalAmount);
-        order.setStatus(0);
+        order.setStatus(-1); // -1 待支付
         order.setRemark(req.getRemark());
         order.setPaid(0);
         order.setItemCount(itemCount);
@@ -148,8 +152,7 @@ public class CustomerOrderController {
         // 清空共享购物车
         sharedCartService.clearCart(req.getRestaurantId(), req.getTableId());
 
-        // 通知厨房和同桌所有人
-        notificationService.notifyNewOrder(order);
+        // 通知同桌所有人订单已提交（待支付）
         notificationService.notifyTableCart(req.getRestaurantId(), req.getTableId(),
                 Map.of("type", "ORDER_SUBMITTED", "orderNo", orderNo, "memberId", req.getMemberId(),
                        "totalAmount", totalAmount, "itemCount", itemCount));
@@ -158,6 +161,7 @@ public class CustomerOrderController {
         result.put("orderNo", orderNo);
         result.put("totalAmount", totalAmount);
         result.put("status", order.getStatus());
+        result.put("needPayment", true);
         return Result.ok(result);
     }
 
@@ -230,7 +234,7 @@ public class CustomerOrderController {
         order.setTableId(req.getTableId());
         order.setOpenid(req.getOpenid());
         order.setTotalAmount(totalAmount);
-        order.setStatus(0);
+        order.setStatus(-1); // -1 待支付
         order.setRemark(req.getRemark());
         order.setPaid(0);
         order.setItemCount(itemCount);
@@ -251,12 +255,11 @@ public class CustomerOrderController {
         payment.setStatus(0);
         paymentMapper.insert(payment);
 
-        notificationService.notifyNewOrder(order);
-
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("orderNo", orderNo);
         result.put("totalAmount", totalAmount);
         result.put("status", order.getStatus());
+        result.put("needPayment", true);
         return Result.ok(result);
     }
 
@@ -280,6 +283,9 @@ public class CustomerOrderController {
         result.put("paid", order.getPaid());
         result.put("itemCount", order.getItemCount());
         result.put("createdAt", order.getCreatedAt());
+        result.put("createTime", order.getCreatedAt());
+        result.put("urgeCount", urgeCounter.getOrDefault(orderNo, 0));
+        result.put("lastUrgeTime", lastUrgeTimes.get(orderNo));
         result.put("items", items);
         return Result.ok(result);
     }
@@ -293,7 +299,164 @@ public class CustomerOrderController {
                         .eq(Order::getOpenid, openid)
                         .orderByDesc(Order::getCreatedAt)
                         .last("LIMIT " + size + " OFFSET " + (page - 1) * size));
+        for (Order order : orders) {
+            List<OrderItem> items = orderItemMapper.selectList(
+                    new LambdaQueryWrapper<OrderItem>().eq(OrderItem::getOrderId, order.getId()));
+            order.setItems(items);
+            order.setUrgeCount(urgeCounter.getOrDefault(order.getOrderNo(), 0));
+            order.setLastUrgeTime(lastUrgeTimes.get(order.getOrderNo()));
+        }
         return Result.ok(orders);
+    }
+
+    @PostMapping("/urge")
+    public Result<?> urgeOrder(@RequestBody Map<String, String> req) {
+        String orderNo = req.get("orderNo");
+        if (orderNo == null || orderNo.isEmpty()) {
+            throw new BusinessException("订单号不能为空");
+        }
+        Order order = orderMapper.selectOne(
+                new LambdaQueryWrapper<Order>().eq(Order::getOrderNo, orderNo));
+        if (order == null) {
+            throw new BusinessException("订单不存在");
+        }
+        int count = urgeCounter.merge(orderNo, 1, Integer::sum);
+        LocalDateTime now = LocalDateTime.now();
+        lastUrgeTimes.put(orderNo, now);
+
+        DiningTable table = tableMapper.selectById(order.getTableId());
+        String tableNo = table != null ? table.getTableNo() : String.valueOf(order.getTableId());
+
+        // 通知厨房
+        notificationService.notifyKitchen(order.getRestaurantId(), Map.of(
+                "type", "URGE_ORDER",
+                "orderNo", orderNo,
+                "tableNo", tableNo,
+                "tableId", order.getTableId(),
+                "urgeCount", count
+        ));
+
+        // 通知商家后台
+        notificationService.notifyAdmin(Map.of(
+                "type", "URGE_ORDER",
+                "orderNo", orderNo,
+                "tableNo", tableNo,
+                "tableId", order.getTableId(),
+                "urgeCount", count
+        ));
+
+        return Result.ok(Map.of("urgeCount", count, "lastUrgeTime", now));
+    }
+
+    @PostMapping("/add-items")
+    @Transactional
+    public Result<?> addItemsToOrder(@RequestBody AddItemsRequest req) {
+        String orderNo = req.getOrderNo();
+        if (orderNo == null || orderNo.isEmpty()) {
+            throw new BusinessException("订单号不能为空");
+        }
+        if (req.getItems() == null || req.getItems().isEmpty()) {
+            throw new BusinessException("加菜列表不能为空");
+        }
+
+        Order order = orderMapper.selectOne(
+                new LambdaQueryWrapper<Order>().eq(Order::getOrderNo, orderNo));
+        if (order == null) {
+            throw new BusinessException("订单不存在");
+        }
+
+        BigDecimal addedAmount = BigDecimal.ZERO;
+        int addedCount = 0;
+        List<OrderItem> newItems = new ArrayList<>();
+
+        for (OrderItemReq itemReq : req.getItems()) {
+            Dish dish = dishMapper.selectById(itemReq.getDishId());
+            if (dish == null || dish.getStatus() != 1) {
+                throw new BusinessException("菜品已下架");
+            }
+            if (dish.getStock() >= 0 && dish.getStock() < itemReq.getQuantity()) {
+                throw new BusinessException("菜品库存不足");
+            }
+
+            BigDecimal specPriceDiff = BigDecimal.ZERO;
+            StringBuilder specDesc = new StringBuilder();
+            if (itemReq.getSpecIds() != null) {
+                for (Long specId : itemReq.getSpecIds()) {
+                    DishSpec spec = dishSpecMapper.selectById(specId);
+                    if (spec != null) {
+                        specPriceDiff = specPriceDiff.add(spec.getPriceDiff());
+                        if (specDesc.length() > 0) specDesc.append("/");
+                        specDesc.append(spec.getValue());
+                    }
+                }
+            }
+
+            BigDecimal unitPrice = dish.getPrice().add(specPriceDiff);
+            BigDecimal subtotal = unitPrice.multiply(BigDecimal.valueOf(itemReq.getQuantity()));
+            addedAmount = addedAmount.add(subtotal);
+            addedCount += itemReq.getQuantity();
+
+            OrderItem orderItem = new OrderItem();
+            orderItem.setOrderId(order.getId());
+            orderItem.setDishId(dish.getId());
+            orderItem.setDishName(dish.getName());
+            orderItem.setDishImage(dish.getImage());
+            orderItem.setSpec(specDesc.length() > 0 ? specDesc.toString() : null);
+            orderItem.setPrice(unitPrice);
+            orderItem.setQuantity(itemReq.getQuantity());
+            orderItem.setSubtotal(subtotal);
+            orderItem.setRemark(itemReq.getRemark());
+            orderItem.setStatus(0); // 待制作
+            newItems.add(orderItem);
+
+            if (dish.getStock() >= 0) {
+                dish.setStock(dish.getStock() - itemReq.getQuantity());
+            }
+            dish.setSales(dish.getSales() + itemReq.getQuantity());
+            dishMapper.updateById(dish);
+        }
+
+        // 插入新增的订单项
+        for (OrderItem item : newItems) {
+            orderItemMapper.insert(item);
+        }
+
+        // 更新订单总额和菜品总数
+        order.setTotalAmount(order.getTotalAmount().add(addedAmount));
+        order.setItemCount(order.getItemCount() + addedCount);
+        order.setUpdatedAt(LocalDateTime.now());
+        orderMapper.updateById(order);
+
+        // 更新对应Payment的金额
+        Payment payment = paymentMapper.selectOne(
+                new LambdaQueryWrapper<Payment>().eq(Payment::getOrderId, order.getId()));
+        if (payment != null) {
+            payment.setAmount(order.getTotalAmount());
+            paymentMapper.updateById(payment);
+        }
+
+        // 通知厨房
+        notificationService.notifyKitchen(order.getRestaurantId(), Map.of(
+                "type", "NEW_ORDER",
+                "order", order
+        ));
+
+        // 通知同桌/顾客
+        notificationService.notifyCustomer(order.getOrderNo(), Map.of(
+                "type", "STATUS_CHANGE",
+                "status", order.getStatus()
+        ));
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("orderNo", orderNo);
+        result.put("needPayment", false);
+        return Result.ok(result);
+    }
+
+    @Data
+    public static class AddItemsRequest {
+        private String orderNo;
+        private List<OrderItemReq> items;
     }
 
     private String generateOrderNo() {
@@ -304,6 +467,7 @@ public class CustomerOrderController {
 
     private String getStatusText(int status) {
         return switch (status) {
+            case -1 -> "待支付";
             case 0 -> "待接单";
             case 1 -> "已接单";
             case 2 -> "制作中";
