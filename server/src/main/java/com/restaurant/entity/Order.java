@@ -15,6 +15,10 @@ public class Order {
     private String orderNo;
     private Long restaurantId;
     private Long tableId;
+    private Integer orderType;
+    private Long addressId;
+    private BigDecimal deliveryFee;
+    private String pickupCode;
     private String openid;
     private BigDecimal totalAmount;
     private Integer status;
@@ -32,6 +36,9 @@ public class Order {
 
     @TableField(exist = false)
     private LocalDateTime lastUrgeTime;
+
+    @TableField(exist = false)
+    private String addressDetail;
 
     public LocalDateTime getCreateTime() {
         return createdAt;

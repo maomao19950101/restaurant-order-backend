@@ -30,4 +30,8 @@ public class Result<T> {
     public static <T> Result<T> error(String message) {
         return error(500, message);
     }
+
+    public static <T> Result<T> fail(int code, String message) {
+        return error(code, message);
+    }
 }

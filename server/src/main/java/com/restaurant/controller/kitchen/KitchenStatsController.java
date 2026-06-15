@@ -20,9 +20,12 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import org.springframework.security.access.prepost.PreAuthorize;
+
 @RestController
 @RequestMapping("/api/kitchen")
 @RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('KITCHEN', 'ADMIN', 'MANAGER', 'SUPER_ADMIN')")
 public class KitchenStatsController {
 
     private final OrderMapper orderMapper;

@@ -13,9 +13,12 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.*;
 
+import org.springframework.security.access.prepost.PreAuthorize;
+
 @RestController
 @RequestMapping("/api/kitchen")
 @RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('KITCHEN', 'ADMIN', 'MANAGER', 'SUPER_ADMIN')")
 public class KitchenController {
 
     private final OrderMapper orderMapper;

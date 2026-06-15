@@ -1,6 +1,8 @@
 package com.restaurant.common;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -13,6 +15,16 @@ public class GlobalExceptionHandler {
     public Result<?> handleBusiness(BusinessException e) {
         log.warn("业务异常: {}", e.getMessage());
         return Result.error(e.getCode(), e.getMessage());
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public Result<?> handleAccessDenied(AccessDeniedException e) {
+        return Result.fail(403, "无权限访问");
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    public Result<?> handleAuthentication(AuthenticationException e) {
+        return Result.fail(401, "认证失败");
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS restaurant (
     phone       VARCHAR(20) COMMENT '联系电话',
     logo        VARCHAR(255) COMMENT 'Logo URL',
     business_hours VARCHAR(100) COMMENT '营业时间',
+    latitude    DECIMAL(10,7) DEFAULT NULL COMMENT '纬度',
+    longitude   DECIMAL(10,7) DEFAULT NULL COMMENT '经度',
     status      TINYINT DEFAULT 1 COMMENT '1营业 0歇业',
     created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
@@ -44,21 +46,24 @@ CREATE TABLE IF NOT EXISTS category (
 
 -- 菜品
 CREATE TABLE IF NOT EXISTS dish (
-    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
-    restaurant_id   BIGINT NOT NULL,
-    category_id     BIGINT NOT NULL,
-    name            VARCHAR(100) NOT NULL COMMENT '菜品名称',
-    description     TEXT COMMENT '描述',
-    price           DECIMAL(10,2) NOT NULL COMMENT '价格',
-    image           VARCHAR(255) COMMENT '图片URL',
-    status          TINYINT DEFAULT 1 COMMENT '1上架 0下架',
-    stock           INT DEFAULT -1 COMMENT '库存，-1不限',
-    sales           INT DEFAULT 0 COMMENT '销量',
-    sort_order      INT DEFAULT 0,
-    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at      DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX idx_restaurant (restaurant_id),
-    INDEX idx_category (category_id)
+    id          BIGINT PRIMARY KEY AUTO_INCREMENT,
+    restaurant_id BIGINT NOT NULL,
+    category_id BIGINT NOT NULL,
+    name        VARCHAR(100) NOT NULL COMMENT '菜品名称',
+    description TEXT COMMENT '描述',
+    price       DECIMAL(10,2) NOT NULL COMMENT '价格',
+    peak_price  DECIMAL(10,2) DEFAULT NULL COMMENT '高峰价格',
+    off_peak_price DECIMAL(10,2) DEFAULT NULL COMMENT '低谷价格',
+    peak_hours  VARCHAR(100) DEFAULT NULL COMMENT '高峰时段 如 11:00-13:00,17:00-19:00',
+    cost_price  DECIMAL(10,2) DEFAULT NULL COMMENT '成本价',
+    image       VARCHAR(255) COMMENT '图片URL',
+    status      TINYINT DEFAULT 1 COMMENT '1上架 0下架',
+    stock       INT DEFAULT -1 COMMENT '库存 -1不限',
+    sales       INT DEFAULT 0 COMMENT '销量',
+    sort_order  INT DEFAULT 0,
+    created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_restaurant_category (restaurant_id, category_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 菜品规格
@@ -77,10 +82,14 @@ CREATE TABLE IF NOT EXISTS `order` (
     id              BIGINT PRIMARY KEY AUTO_INCREMENT,
     order_no        VARCHAR(32) NOT NULL UNIQUE COMMENT '订单编号',
     restaurant_id   BIGINT NOT NULL,
-    table_id        BIGINT NOT NULL,
+    table_id        BIGINT DEFAULT NULL COMMENT '堂食桌台ID',
+    order_type      TINYINT DEFAULT 1 COMMENT '1=堂食 2=自取 3=外卖',
+    address_id      BIGINT DEFAULT NULL COMMENT '外卖地址ID',
+    delivery_fee    DECIMAL(10,2) DEFAULT 0.00 COMMENT '配送费',
+    pickup_code     VARCHAR(10) DEFAULT NULL COMMENT '自取码',
     openid          VARCHAR(64) NOT NULL COMMENT '微信openid',
     total_amount    DECIMAL(10,2) NOT NULL COMMENT '总金额',
-    status          TINYINT DEFAULT 0 COMMENT '0待接单 1已接单 2制作中 3已出餐 4已完成 5已取消',
+    status          TINYINT DEFAULT 0 COMMENT '-1待支付 0待接单 1已接单 2制作中 3已出餐 4已完成 5已取消',
     remark          VARCHAR(255) COMMENT '备注',
     paid            TINYINT DEFAULT 0 COMMENT '0未付 1已付',
     item_count      INT DEFAULT 0 COMMENT '菜品总数',
@@ -89,6 +98,7 @@ CREATE TABLE IF NOT EXISTS `order` (
     INDEX idx_restaurant_status (restaurant_id, status),
     INDEX idx_table (table_id),
     INDEX idx_openid (openid),
+    INDEX idx_order_type (order_type),
     INDEX idx_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -114,7 +124,8 @@ CREATE TABLE IF NOT EXISTS payment (
     order_id        BIGINT NOT NULL,
     amount          DECIMAL(10,2) NOT NULL,
     payment_method  VARCHAR(20) DEFAULT 'wechat',
-    transaction_id  VARCHAR(64) COMMENT '微信支付单号',
+    transaction_id  VARCHAR(64) COMMENT '支付单号',
+    currency        VARCHAR(10) DEFAULT 'CNY' COMMENT 'CNY/HKD',
     status          TINYINT DEFAULT 0 COMMENT '0待支付 1已支付 2已退款',
     paid_at         DATETIME,
     created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -181,3 +192,170 @@ INSERT INTO dining_table (restaurant_id, table_no, seats) VALUES
 INSERT INTO admin_user (restaurant_id, username, password, role) VALUES
 (1, 'admin', '$2a$10$N.zmdr9k7uOCQb376NoUnuTJ8iAt6Z5EHsM8lE9lBOsl7iKTVKIUi', 'admin');
 -- 默认密码: admin123
+
+-- 微信用户表
+CREATE TABLE IF NOT EXISTS wechat_user (
+    id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+    openid        VARCHAR(64) NOT NULL UNIQUE,
+    unionid       VARCHAR(64) DEFAULT NULL,
+    nickname      VARCHAR(64) DEFAULT '',
+    avatar        VARCHAR(512) DEFAULT '',
+    phone         VARCHAR(20) DEFAULT NULL,
+    member_level  INT DEFAULT 1,
+    points        INT DEFAULT 0,
+    total_points  INT DEFAULT 0,
+    created_at    DATETIME DEFAULT CURRENT_TIMESTAMP,
+    last_login_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_openid (openid)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 配送地址表
+CREATE TABLE IF NOT EXISTS delivery_address (
+    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id     BIGINT NOT NULL,
+    openid      VARCHAR(64) NOT NULL,
+    name        VARCHAR(32) NOT NULL COMMENT '联系人姓名',
+    phone       VARCHAR(20) NOT NULL COMMENT '联系电话',
+    province    VARCHAR(32) DEFAULT '',
+    city        VARCHAR(32) DEFAULT '',
+    district    VARCHAR(32) DEFAULT '',
+    detail      VARCHAR(255) NOT NULL COMMENT '详细地址',
+    latitude    DECIMAL(10,7) DEFAULT NULL,
+    longitude   DECIMAL(10,7) DEFAULT NULL,
+    is_default  TINYINT DEFAULT 0,
+    created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_user_id (user_id),
+    INDEX idx_openid (openid)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 打印机配置表
+CREATE TABLE IF NOT EXISTS printer (
+    id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+    restaurant_id   BIGINT NOT NULL,
+    name            VARCHAR(64) NOT NULL COMMENT '打印机名称',
+    type            VARCHAR(32) DEFAULT 'thermal' COMMENT 'thermal=热敏 laser=激光',
+    connection_type VARCHAR(32) DEFAULT 'network' COMMENT 'network=网络 usb=USB bluetooth=蓝牙',
+    connection_config VARCHAR(255) DEFAULT '' COMMENT '连接配置(IP端口路径)',
+    categories      VARCHAR(255) DEFAULT '' COMMENT '负责的分类ID逗号分隔空=全部',
+    is_default      TINYINT DEFAULT 0 COMMENT '是否默认打印机',
+    status          TINYINT DEFAULT 1 COMMENT '1启用 0禁用',
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_restaurant (restaurant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 评价表
+CREATE TABLE IF NOT EXISTS review (
+    id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+    restaurant_id   BIGINT NOT NULL,
+    order_id        BIGINT,
+    order_no        VARCHAR(32),
+    openid          VARCHAR(64) NOT NULL,
+    nickname        VARCHAR(64) DEFAULT '',
+    avatar          VARCHAR(512) DEFAULT '',
+    rating          INT NOT NULL COMMENT '1-5星',
+    tags            VARCHAR(255) DEFAULT '',
+    content         TEXT,
+    images          TEXT COMMENT '图片URL逗号分隔',
+    is_anonymous    TINYINT DEFAULT 0,
+    reply           TEXT,
+    reply_time      DATETIME,
+    status          TINYINT DEFAULT 1 COMMENT '1显示 0隐藏',
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_restaurant (restaurant_id),
+    INDEX idx_order (order_no),
+    INDEX idx_openid (openid)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 套餐表
+CREATE TABLE IF NOT EXISTS combo (
+    id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+    restaurant_id   BIGINT NOT NULL,
+    name            VARCHAR(100) NOT NULL,
+    description     TEXT,
+    image           VARCHAR(255),
+    original_price  DECIMAL(10,2),
+    combo_price     DECIMAL(10,2),
+    status          TINYINT DEFAULT 1,
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_restaurant (restaurant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 套餐明细表
+CREATE TABLE IF NOT EXISTS combo_item (
+    id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+    combo_id        BIGINT NOT NULL,
+    dish_id         BIGINT NOT NULL,
+    quantity        INT DEFAULT 1,
+    INDEX idx_combo (combo_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 小票模板表
+CREATE TABLE IF NOT EXISTS receipt_template (
+    id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+    restaurant_id   BIGINT NOT NULL,
+    name            VARCHAR(64) NOT NULL,
+    content         TEXT NOT NULL,
+    is_default      TINYINT DEFAULT 0,
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_restaurant (restaurant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 优惠券表
+CREATE TABLE IF NOT EXISTS coupon (
+    id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+    restaurant_id   BIGINT NOT NULL,
+    name            VARCHAR(100) NOT NULL,
+    type            VARCHAR(20) DEFAULT 'fixed' COMMENT 'fixed=满减 discount=折扣 free=免单',
+    value           DECIMAL(10,2) NOT NULL COMMENT '优惠值(金额或折扣)',
+    min_amount      DECIMAL(10,2) DEFAULT 0 COMMENT '最低消费',
+    total_count     INT DEFAULT 0 COMMENT '总发放量',
+    used_count      INT DEFAULT 0 COMMENT '已领取数',
+    start_time      DATETIME,
+    end_time        DATETIME,
+    status          TINYINT DEFAULT 1,
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_restaurant (restaurant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 用户优惠券表
+CREATE TABLE IF NOT EXISTS user_coupon (
+    id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+    coupon_id       BIGINT NOT NULL,
+    user_id         BIGINT,
+    openid          VARCHAR(64) NOT NULL,
+    status          TINYINT DEFAULT 0 COMMENT '0未使用 1已使用 2已过期',
+    used_at         DATETIME,
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_openid (openid),
+    INDEX idx_coupon (coupon_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 积分记录表
+CREATE TABLE IF NOT EXISTS points_record (
+    id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id         BIGINT,
+    openid          VARCHAR(64) NOT NULL,
+    restaurant_id   BIGINT,
+    points          INT NOT NULL COMMENT '正=获得 负=消费',
+    type            VARCHAR(32) COMMENT 'order=下单 review=评价 sign=签到 exchange=兑换',
+    description     VARCHAR(255),
+    order_id        BIGINT,
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_openid (openid)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 会员等级表
+CREATE TABLE IF NOT EXISTS member_level (
+    id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+    restaurant_id   BIGINT NOT NULL,
+    name            VARCHAR(32) NOT NULL,
+    level           INT NOT NULL,
+    min_points      INT DEFAULT 0,
+    discount        DECIMAL(3,2) DEFAULT 1.00 COMMENT '折扣率',
+    benefits        TEXT,
+    INDEX idx_restaurant (restaurant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

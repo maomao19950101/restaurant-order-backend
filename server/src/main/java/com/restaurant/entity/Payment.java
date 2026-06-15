@@ -14,6 +14,7 @@ public class Payment {
     private BigDecimal amount;
     private String paymentMethod;
     private String transactionId;
+    private String currency;
     private Integer status;
     private LocalDateTime paidAt;
     private LocalDateTime createdAt;

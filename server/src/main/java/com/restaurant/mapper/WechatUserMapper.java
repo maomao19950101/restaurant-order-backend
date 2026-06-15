@@ -1,0 +1,7 @@
+package com.restaurant.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.restaurant.entity.WechatUser;
+
+public interface WechatUserMapper extends BaseMapper<WechatUser> {
+}

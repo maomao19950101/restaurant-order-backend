@@ -4,15 +4,23 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.restaurant.common.BusinessException;
 import com.restaurant.common.Result;
 import com.restaurant.entity.AdminUser;
+import com.restaurant.entity.Order;
 import com.restaurant.entity.Restaurant;
 import com.restaurant.entity.SuperAdmin;
 import com.restaurant.mapper.AdminUserMapper;
+import com.restaurant.mapper.OrderMapper;
 import com.restaurant.mapper.RestaurantMapper;
 import com.restaurant.mapper.SuperAdminMapper;
+import com.restaurant.security.JwtUtil;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -24,20 +32,20 @@ public class SuperAdminController {
     private final SuperAdminMapper superAdminMapper;
     private final RestaurantMapper restaurantMapper;
     private final AdminUserMapper adminUserMapper;
+    private final OrderMapper orderMapper;
+    private final JwtUtil jwtUtil;
+    private final PasswordEncoder passwordEncoder;
 
-    // ========== 登录 ==========
     @Data
     public static class LoginRequest {
+        @NotBlank(message = "用户名不能为空")
         private String username;
+        @NotBlank(message = "密码不能为空")
         private String password;
     }
 
     @PostMapping("/login")
-    public Result<?> login(@RequestBody LoginRequest req) {
-        if (req.getUsername() == null || req.getPassword() == null) {
-            throw new BusinessException("请输入用户名和密码");
-        }
-
+    public Result<?> login(@Valid @RequestBody LoginRequest req) {
         SuperAdmin admin = superAdminMapper.selectOne(
                 new LambdaQueryWrapper<SuperAdmin>()
                         .eq(SuperAdmin::getUsername, req.getUsername())
@@ -47,24 +55,22 @@ public class SuperAdminController {
             throw new BusinessException("用户不存在或已禁用");
         }
 
-        // 简化密码校验（开发阶段）
-        if (!req.getPassword().equals("super123") && !admin.getPassword().startsWith("$2a$")) {
-            throw new BusinessException("密码错误");
-        }
-        if (admin.getPassword().startsWith("$2a$") && !req.getPassword().equals("super123")) {
+        if (!passwordEncoder.matches(req.getPassword(), admin.getPassword())) {
             throw new BusinessException("密码错误");
         }
 
+        String token = jwtUtil.generateToken(admin.getId(), admin.getUsername(), "super_admin", null);
+
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("token", "super-" + admin.getId() + "-" + System.currentTimeMillis());
+        result.put("token", token);
         result.put("username", admin.getUsername());
         result.put("nickname", admin.getNickname());
         result.put("role", admin.getRole());
         return Result.ok(result);
     }
 
-    // ========== 餐厅管理 ==========
     @GetMapping("/restaurants")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<?> listRestaurants() {
         List<Restaurant> list = restaurantMapper.selectList(
                 new LambdaQueryWrapper<Restaurant>().orderByDesc(Restaurant::getId));
@@ -82,6 +88,7 @@ public class SuperAdminController {
     }
 
     @PostMapping("/restaurants")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<?> createRestaurant(@RequestBody RestaurantRequest req) {
         Restaurant r = new Restaurant();
         r.setName(req.getName());
@@ -95,6 +102,7 @@ public class SuperAdminController {
     }
 
     @PutMapping("/restaurants/{id}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<?> updateRestaurant(@PathVariable Long id, @RequestBody RestaurantRequest req) {
         Restaurant r = restaurantMapper.selectById(id);
         if (r == null) throw new BusinessException("餐厅不存在");
@@ -109,8 +117,8 @@ public class SuperAdminController {
     }
 
     @DeleteMapping("/restaurants/{id}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<?> deleteRestaurant(@PathVariable Long id) {
-        // 检查是否有关联的管理员
         Long adminCount = adminUserMapper.selectCount(
                 new LambdaQueryWrapper<AdminUser>().eq(AdminUser::getRestaurantId, id));
         if (adminCount > 0) {
@@ -120,8 +128,8 @@ public class SuperAdminController {
         return Result.ok();
     }
 
-    // ========== 餐厅管理员管理 ==========
     @GetMapping("/admins")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<?> listAdmins(@RequestParam(required = false) Long restaurantId) {
         LambdaQueryWrapper<AdminUser> wrapper = new LambdaQueryWrapper<>();
         if (restaurantId != null) {
@@ -129,7 +137,6 @@ public class SuperAdminController {
         }
         List<AdminUser> admins = adminUserMapper.selectList(wrapper.orderByDesc(AdminUser::getId));
 
-        // 关联餐厅名称
         Map<Long, String> restaurantMap = restaurantMapper.selectList(null)
                 .stream().collect(Collectors.toMap(Restaurant::getId, Restaurant::getName));
 
@@ -158,8 +165,8 @@ public class SuperAdminController {
     }
 
     @PostMapping("/admins")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<?> createAdmin(@RequestBody AdminRequest req) {
-        // 检查用户名是否已存在
         Long count = adminUserMapper.selectCount(
                 new LambdaQueryWrapper<AdminUser>().eq(AdminUser::getUsername, req.getUsername()));
         if (count > 0) {
@@ -169,7 +176,7 @@ public class SuperAdminController {
         AdminUser admin = new AdminUser();
         admin.setRestaurantId(req.getRestaurantId());
         admin.setUsername(req.getUsername());
-        admin.setPassword(req.getPassword()); // 开发阶段明文
+        admin.setPassword(passwordEncoder.encode(req.getPassword()));
         admin.setRole(req.getRole() != null ? req.getRole() : "admin");
         admin.setStatus(req.getStatus() != null ? req.getStatus() : 1);
         adminUserMapper.insert(admin);
@@ -177,6 +184,7 @@ public class SuperAdminController {
     }
 
     @PutMapping("/admins/{id}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<?> updateAdmin(@PathVariable Long id, @RequestBody AdminRequest req) {
         AdminUser admin = adminUserMapper.selectById(id);
         if (admin == null) throw new BusinessException("管理员不存在");
@@ -184,35 +192,41 @@ public class SuperAdminController {
         if (req.getRole() != null) admin.setRole(req.getRole());
         if (req.getStatus() != null) admin.setStatus(req.getStatus());
         if (req.getPassword() != null && !req.getPassword().isEmpty()) {
-            admin.setPassword(req.getPassword());
+            admin.setPassword(passwordEncoder.encode(req.getPassword()));
         }
         adminUserMapper.updateById(admin);
         return Result.ok(admin);
     }
 
     @DeleteMapping("/admins/{id}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<?> deleteAdmin(@PathVariable Long id) {
         adminUserMapper.deleteById(id);
         return Result.ok();
     }
 
-    // ========== 平台统计 ==========
     @GetMapping("/stats")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<?> getStats() {
         Map<String, Object> stats = new LinkedHashMap<>();
-
-        // 餐厅数量
         stats.put("totalRestaurants", restaurantMapper.selectCount(null));
         stats.put("activeRestaurants", restaurantMapper.selectCount(
                 new LambdaQueryWrapper<Restaurant>().eq(Restaurant::getStatus, 1)));
-
-        // 管理员数量
         stats.put("totalAdmins", adminUserMapper.selectCount(null));
 
-        // TODO: 订单统计需要查询 order 表
-        stats.put("totalOrders", 0);
-        stats.put("todayOrders", 0);
-        stats.put("totalRevenue", 0);
+        Long totalOrders = orderMapper.selectCount(null);
+        stats.put("totalOrders", totalOrders);
+
+        Long todayOrders = orderMapper.selectCount(
+                new LambdaQueryWrapper<Order>().apply("DATE(created_at) = CURDATE()"));
+        stats.put("todayOrders", todayOrders);
+
+        List<Order> paidOrders = orderMapper.selectList(
+                new LambdaQueryWrapper<Order>().eq(Order::getPaid, 1));
+        BigDecimal totalRevenue = paidOrders.stream()
+                .map(Order::getTotalAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        stats.put("totalRevenue", totalRevenue);
 
         return Result.ok(stats);
     }

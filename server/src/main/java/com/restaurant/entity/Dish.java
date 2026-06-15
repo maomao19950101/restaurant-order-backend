@@ -15,6 +15,10 @@ public class Dish {
     private String name;
     private String description;
     private BigDecimal price;
+    private BigDecimal peakPrice;
+    private BigDecimal offPeakPrice;
+    private String peakHours;
+    private BigDecimal costPrice;
     private String image;
     private Integer status;
     private Integer stock;

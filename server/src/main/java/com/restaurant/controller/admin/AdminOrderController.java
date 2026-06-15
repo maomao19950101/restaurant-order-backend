@@ -6,8 +6,12 @@ import com.restaurant.common.BusinessException;
 import com.restaurant.common.Result;
 import com.restaurant.entity.*;
 import com.restaurant.mapper.*;
+import com.restaurant.service.RefundService;
 import com.restaurant.websocket.OrderNotificationService;
+import com.restaurant.wechat.WechatNotifyService;
+import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.*;
@@ -15,12 +19,16 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/admin/order")
 @RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'SUPER_ADMIN')")
 public class AdminOrderController {
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final DiningTableMapper tableMapper;
+    private final DishMapper dishMapper;
     private final OrderNotificationService notificationService;
+    private final RefundService refundService;
+    private final WechatNotifyService wechatNotifyService;
 
     @GetMapping
     public Result<?> list(@RequestParam Long restaurantId,
@@ -45,7 +53,7 @@ public class AdminOrderController {
         if (order == null) throw new BusinessException("订单不存在");
         List<OrderItem> items = orderItemMapper.selectList(
                 new LambdaQueryWrapper<OrderItem>().eq(OrderItem::getOrderId, id));
-        DiningTable table = tableMapper.selectById(order.getTableId());
+        DiningTable table = order.getTableId() != null ? tableMapper.selectById(order.getTableId()) : null;
         return Result.ok(Map.of("order", order, "items", items, "table", table != null ? table : new DiningTable()));
     }
 
@@ -57,6 +65,7 @@ public class AdminOrderController {
         orderMapper.updateById(order);
         notificationService.notifyCustomer(order.getOrderNo(),
                 Map.of("type", "STATUS_CHANGE", "status", 1, "statusText", "已接单"));
+        wechatNotifyService.sendOrderStatusNotify(order.getOpenid(), order.getOrderNo(), "商家已接单", order.getTotalAmount().toString());
         return Result.ok();
     }
 
@@ -68,6 +77,7 @@ public class AdminOrderController {
         orderMapper.updateById(order);
         notificationService.notifyCustomer(order.getOrderNo(),
                 Map.of("type", "STATUS_CHANGE", "status", 2, "statusText", "制作中"));
+        wechatNotifyService.sendOrderStatusNotify(order.getOpenid(), order.getOrderNo(), "菜品制作中", order.getTotalAmount().toString());
         return Result.ok();
     }
 
@@ -96,10 +106,12 @@ public class AdminOrderController {
         order.setStatus(4);
         orderMapper.updateById(order);
 
-        DiningTable table = tableMapper.selectById(order.getTableId());
-        if (table != null) {
-            table.setStatus(2);
-            tableMapper.updateById(table);
+        if (order.getTableId() != null) {
+            DiningTable table = tableMapper.selectById(order.getTableId());
+            if (table != null) {
+                table.setStatus(2);
+                tableMapper.updateById(table);
+            }
         }
         return Result.ok();
     }
@@ -109,20 +121,53 @@ public class AdminOrderController {
         Order order = orderMapper.selectById(id);
         if (order == null) throw new BusinessException("订单不存在");
         if (order.getStatus() != 0) throw new BusinessException("只能取消待接单订单");
+
         order.setStatus(5);
+        order.setUpdatedAt(new java.util.Date().toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDateTime());
         orderMapper.updateById(order);
 
-        DiningTable table = tableMapper.selectById(order.getTableId());
-        if (table != null) {
-            table.setStatus(0);
-            tableMapper.updateById(table);
+        List<OrderItem> items = orderItemMapper.selectList(
+                new LambdaQueryWrapper<OrderItem>().eq(OrderItem::getOrderId, order.getId()));
+        for (OrderItem item : items) {
+            if (item.getDishId() != null) {
+                Dish dish = dishMapper.selectById(item.getDishId());
+                if (dish != null && dish.getStock() >= 0) {
+                    dish.setStock(dish.getStock() + item.getQuantity());
+                    dish.setSales(Math.max(0, dish.getSales() - item.getQuantity()));
+                    dishMapper.updateById(dish);
+                }
+            }
         }
+
+        if (order.getTableId() != null) {
+            DiningTable table = tableMapper.selectById(order.getTableId());
+            if (table != null) {
+                table.setStatus(0);
+                tableMapper.updateById(table);
+            }
+        }
+
+        notificationService.notifyCustomer(order.getOrderNo(),
+                Map.of("type", "STATUS_CHANGE", "status", 5, "statusText", "已取消"));
         return Result.ok();
+    }
+
+    @Data
+    public static class RefundRequest {
+        private String reason;
+        private Boolean fullRefund;
+    }
+
+    @PostMapping("/{id}/refund")
+    public Result<?> refund(@PathVariable Long id, @RequestBody RefundRequest req) {
+        boolean fullRefund = req.getFullRefund() != null && req.getFullRefund();
+        String reason = req.getReason() != null ? req.getReason() : "商家退款";
+        Map<String, Object> result = refundService.refundOrder(id, reason, fullRefund);
+        return Result.ok(result);
     }
 
     @GetMapping("/stats")
     public Result<?> stats(@RequestParam Long restaurantId) {
-        // 今日统计
         List<Order> todayOrders = orderMapper.selectList(
                 new LambdaQueryWrapper<Order>()
                         .eq(Order::getRestaurantId, restaurantId)

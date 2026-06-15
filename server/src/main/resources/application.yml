@@ -1,17 +1,22 @@
 server:
-  port: 8090
+  port: ${SERVER_PORT:8090}
 
 spring:
   datasource:
-    url: jdbc:mysql://localhost:3306/restaurant?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
-    username: root
-    password: root123456
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/restaurant?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:root123456}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 30000
 
   data:
     redis:
-      host: localhost
-      port: 6379
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
       database: 0
 
   jackson:
@@ -23,7 +28,6 @@ mybatis-plus:
   mapper-locations: classpath:mapper/*.xml
   configuration:
     map-underscore-to-camel-case: true
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
   global-config:
     db-config:
       id-type: auto
@@ -33,5 +37,48 @@ mybatis-plus:
 
 # 业务配置
 restaurant:
-  base-url: http://localhost:8080
-  upload-dir: /home/ubuntu/restaurant-order/uploads
+  base-url: ${BASE_URL:http://localhost:8090}
+  upload-dir: ${UPLOAD_DIR:./uploads}
+
+jwt:
+  secret: ${JWT_SECRET:RestaurantOrderSystem2026SecretKeyMustBeAtLeast256BitsLong!!}
+  expiration: 86400000
+
+wechat:
+  appid: ${WECHAT_APPID:your-appid}
+  secret: ${WECHAT_SECRET:your-secret}
+  mch-id: ${WECHAT_MCH_ID:your-mch-id}
+  api-key-v3: ${WECHAT_API_KEY_V3:your-api-key-v3}
+  notify-url: ${WECHAT_NOTIFY_URL:http://localhost:8090/api/customer/payment/wechat/notify}
+  cert-path: ${WECHAT_CERT_PATH:}
+  private-key: ${WECHAT_PRIVATE_KEY:}
+  cert-serial-no: ${WECHAT_CERT_SERIAL_NO:}
+
+alipay:
+  app-id: ${ALIPAY_APP_ID:your-app-id}
+  private-key: ${ALIPAY_PRIVATE_KEY:}
+  alipay-public-key: ${ALIPAY_PUBLIC_KEY:}
+  notify-url: ${ALIPAY_NOTIFY_URL:http://localhost:8090/api/customer/payment/alipay/notify}
+  gateway: ${ALIPAY_GATEWAY:https://openapi.alipay.com/gateway.do}
+  hk:
+    app-id: ${ALIPAY_HK_APP_ID:}
+    private-key: ${ALIPAY_HK_PRIVATE_KEY:}
+    alipay-public-key: ${ALIPAY_HK_PUBLIC_KEY:}
+    notify-url: ${ALIPAY_HK_NOTIFY_URL:http://localhost:8090/api/customer/payment/alipay/notify}
+    gateway: ${ALIPAY_HK_GATEWAY:https://openapi-hk.alipay.com/gateway.do}
+
+wechat-hk:
+  appid: ${WECHAT_HK_APPID:}
+  mch-id: ${WECHAT_HK_MCH_ID:}
+  api-key-v3: ${WECHAT_HK_API_KEY_V3:}
+  private-key: ${WECHAT_HK_PRIVATE_KEY:}
+  cert-serial-no: ${WECHAT_HK_CERT_SERIAL_NO:}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
